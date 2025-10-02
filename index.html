@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Advanced Calculator</title>
+    <link rel="stylesheet" href="./style.css" />
+</head>
+
+<body>
+    <main class="app">
+        <!-- <input type="text" id="screen" readonly> -->
+
+        <section class="calc" role="application" aria-label="Scientific Calculator">
+            <div class="top-bar">
+                <button id="theme-toggle" class="theme-btn" aria-label="Toggle theme">🌙</button>
+            </div>
+
+            <div class="display">
+                <div id="history" class="history"></div>
+                <div id="screen" class="screen"></div>
+            </div>
+
+
+
+
+            <!-- Keys -->
+            <div class="keys" id="keys">
+                <!-- Memory row -->
+                <button class="key key-fn" data-action="mc">MC</button>
+                <button class="key key-fn" data-action="mr">MR</button>
+                <button class="key key-fn" data-action="mplus">M+</button>
+                <button class="key key-fn" data-action="mminus">M−</button>
+
+                <!-- Scientific functions -->
+                <button class="key key-fn" data-action="sin">sin</button>
+                <button class="key key-fn" data-action="cos">cos</button>
+                <button class="key key-fn" data-action="tan">tan</button>
+                <button class="key key-fn" data-action="sqrt">√</button>
+                <button class="key key-fn" data-action="pow">xʸ</button>
+                <button class="key key-fn" data-action="log">log</button>
+                <button class="key key-fn" data-action="ln">ln</button>
+                <button class="key key-fn" data-action="pi">π</button>
+                <button class="key key-fn" data-action="e">e</button>
+
+                <!-- Row 1 -->
+                <button class="key key-fn" data-action="clear">AC</button>
+                <button class="key key-fn" data-action="sign">±</button>
+                <button class="key key-fn" data-action="percent">%</button>
+                <button class="key key-op" data-action="divide">÷</button>
+
+                <!-- Row 2 -->
+                <button class="key" data-digit="7">7</button>
+                <button class="key" data-digit="8">8</button>
+                <button class="key" data-digit="9">9</button>
+                <button class="key key-op" data-action="multiply">×</button>
+
+                <!-- Row 3 -->
+                <button class="key" data-digit="4">4</button>
+                <button class="key" data-digit="5">5</button>
+                <button class="key" data-digit="6">6</button>
+                <button class="key key-op" data-action="subtract">−</button>
+
+                <!-- Row 4 -->
+                <button class="key" data-digit="1">1</button>
+                <button class="key" data-digit="2">2</button>
+                <button class="key" data-digit="3">3</button>
+                <button class="key key-op" data-action="add">+</button>
+
+                <!-- Row 5 -->
+                <button class="key key-wide" data-digit="0">0</button>
+                <button class="key" data-action="decimal">.</button>
+                <button class="key key-eq" data-action="equals">=</button>
+            </div>
+
+            <!-- Utility -->
+            <div class="utility">
+                <button class="key key-ghost" data-action="delete">⌫</button>
+                <div class="tape-header">
+                    <h2>History</h2>
+                   
+                    <button id="clear-history" class="clear-btn">Clear</button>
+                    
+                </div>
+            </div>
+             <ul id="tape-list"></ul>
+
+            <!-- Memory indicator -->
+            <div id="memory-indicator" class="memory-indicator">M: 0</div>
+
+
+        </section>
+
+        <!-- History Panel -->
+        <!-- <aside class="tape">
+            <div class="tape-header">
+                <h2>History</h2>
+                <button id="clear-history" class="clear-btn">Clear</button>
+            </div>
+            <ul id="tape-list"></ul>
+        </aside> -->
+
+
+
+    </main>
+
+    <script src="./script.js"></script>
+</body>
+
+</html>
