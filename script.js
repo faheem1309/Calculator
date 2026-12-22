@@ -1,355 +1,219 @@
-/* Responsive Calculator - full keyboard support */
-const screen = document.getElementById("screen");   // bottom line = result
-const historyEl = document.getElementById("history"); // top line = expression
-const tapeList = document.getElementById("tape-list");
-const clearHistoryBtn = document.getElementById("clear-history");
-const memoryIndicator = document.getElementById("memory-indicator");
+"use strict";
 
-let currentInput = "";
-let memory = 0;
+const $ = (id) => document.getElementById(id);
+const HISTORY_KEY = "calc-history";
+const THEME_KEY = "calc-theme";
+const OPERATORS = { add: "+", subtract: "-", multiply: "*", divide: "/", pow: "^" };
+const TOKENS = { open: "(", close: ")", pi: "π", e: "e",
+  sin: "sin(", cos: "cos(", tan: "tan(", sqrt: "sqrt(", log: "log(", ln: "ln(" };
 
-// Update display
-function updateScreen(resultOnly = false) {
-  historyEl.textContent = currentInput || "";
-  if (!resultOnly) screen.textContent = "0";
-}
-
-// Handle button clicks
-document.querySelectorAll(".key").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const digit = btn.dataset.digit;
-    const action = btn.dataset.action;
-
-    if (digit !== undefined) {
-      currentInput += digit;
-    } else if (action) {
-      handleAction(action);
-    }
-    updateScreen();
-  });
-});
-
-// Handle actions
-function handleAction(action) {
-  switch (action) {
-    // Arithmetic
-    case "add": currentInput += "+"; break;
-    case "subtract": currentInput += "-"; break;
-    case "multiply": currentInput += "*"; break;
-    case "divide": currentInput += "/"; break;
-
-    // Clear / delete
-    case "clear": currentInput = ""; screen.textContent = "0"; break;
-    case "delete": currentInput = currentInput.slice(0, -1); break;
-
-    // Decimal
-    case "decimal": currentInput += "."; break;
-
-    // Sign toggle
-    case "sign":
-      if (currentInput.startsWith("-")) {
-        currentInput = currentInput.slice(1);
-      } else {
-        currentInput = "-" + currentInput;
-      }
-      break;
-
-    // Percentage
-    case "percent": currentInput += "/100"; break;
-
-    // Constants
-    case "pi": currentInput += Math.PI.toFixed(8); break;
-    case "e": currentInput += Math.E.toFixed(8); break;
-
-    // Scientific functions
-    case "sin": currentInput += "sin("; break;
-    case "cos": currentInput += "cos("; break;
-    case "tan": currentInput += "tan("; break;
-    case "sqrt": currentInput += "sqrt("; break;
-    case "log": currentInput += "log10("; break;
-    case "ln": currentInput += "ln("; break;
-    case "pow": currentInput += "**"; break;
-
-    // Equals
-    case "equals":
-      try {
-        const expression = currentInput;
-
-        // Replace functions with Math equivalents
-        let evalExpr = expression
-          .replace(/sin\(/g, "Math.sin(toRadians(")
-          .replace(/cos\(/g, "Math.cos(toRadians(")
-          .replace(/tan\(/g, "Math.tan(toRadians(")
-          .replace(/sqrt\(/g, "Math.sqrt(")
-          .replace(/log10\(/g, "Math.log10(")
-          .replace(/ln\(/g, "Math.log(");
-
-        const result = eval(evalExpr);
-
-        // Top = expression, Bottom = result
-        historyEl.textContent = expression;
-        screen.textContent = "= " + result;
-
-        addHistory(`${expression} = ${result}`);
-        currentInput = result.toString(); // allow chaining
-      } catch {
-        screen.textContent = "Error";
-      }
-      return; // prevent double update
-  }
-
-  updateScreen();
-}
-
-// Degrees to radians
-function toRadians(deg) {
-  return deg * (Math.PI / 180);
-}
-
-// Update memory display
-function updateMemory() {
-  memoryIndicator.textContent = `M: ${memory}`;
-}
-
-// Add to history
-function addHistory(entry) {
-  const li = document.createElement("li");
-  li.textContent = entry;
-  tapeList.appendChild(li);
-  saveHistory();
-}
-
-// Clear history
-clearHistoryBtn.addEventListener("click", () => {
-  tapeList.innerHTML = "";
-  localStorage.removeItem("calc-history");
-});
-
-// Save history
-function saveHistory() {
-  localStorage.setItem("calc-history", tapeList.innerHTML);
-}
-
-// Load history on start
-window.onload = () => {
-  tapeList.innerHTML = localStorage.getItem("calc-history") || "";
-  updateScreen();
-  updateMemory();
+const rad = (d) => d * Math.PI / 180;
+const snap = (n) => Math.abs(n) < 1e-12 ? 0 : n;
+const FUNCTIONS = {
+  sin: (d) => snap(Math.sin(rad(d))),
+  cos: (d) => snap(Math.cos(rad(d))),
+  tan: (d) => snap(Math.cos(rad(d))) === 0 ? NaN : snap(Math.tan(rad(d))),
+  sqrt: Math.sqrt, log: Math.log10, ln: Math.log,
 };
 
+let expr = "";
+let answer = null; // set only straight after a successful "="
+let message = "";
+let memory = 0;
+let entries = loadHistory();
 
+// Safe recursive-descent parser: no eval, no Function
+function evaluate(source) {
+  const t = source.match(/(?:\d+\.?\d*|\.\d+)(?:E[+-]?\d+)?|sqrt|sin|cos|tan|log|ln|\S/g) || [];
+  let i = 0;
+  const eat = (x) => t[i] === x && ++i > 0;
 
-document.addEventListener("DOMContentLoaded", () => {
-  const keysContainer = document.getElementById("keys");
-  const historyDisplay = document.getElementById("history");
-  const screenDisplay = document.getElementById("screen");
-  const memoryIndicator = document.getElementById("memory-indicator");
-
-  let expression = "";
-  let result = "";
-  let memory = 0;
-
-  function updateDisplay() {
-    historyDisplay.textContent = expression || "";
-    screenDisplay.textContent = result ? `= ${result}` : "";
-    memoryIndicator.textContent = `M: ${memory}`;
+  function sum() {
+    let v = product();
+    while (t[i] === "+" || t[i] === "-") v = t[i++] === "+" ? v + product() : v - product();
+    return v;
+  }
+  function product() {
+    let v = unary();
+    for (;;) {
+      if (eat("*")) v *= unary();
+      else if (eat("/")) v /= unary();
+      else if (/^(\(|π|e|sin|cos|tan|sqrt|log|ln)$/.test(t[i])) v *= unary(); // 2π, 3(4)
+      else return v;
+    }
+  }
+  function unary() {
+    if (eat("-")) return -unary();
+    if (eat("+")) return unary();
+    const base = primary();
+    return eat("^") ? base ** unary() : base;
+  }
+  function group() {
+    const v = sum();
+    if (!eat(")") && i < t.length) throw new Error("Syntax");
+    return v; // missing ")" at the very end is allowed
+  }
+  function primary() {
+    const x = t[i++];
+    if (x === "(") return group();
+    if (x === "π") return Math.PI;
+    if (x === "e") return Math.E;
+    if (Object.hasOwn(FUNCTIONS, x) && eat("(")) return FUNCTIONS[x](group());
+    if (/^\.?\d/.test(x)) return Number(x);
+    throw new Error("Syntax");
   }
 
-  function evaluateExpression(expr) {
+  const value = sum();
+  if (i < t.length || !Number.isFinite(value)) throw new Error("Math");
+  return value;
+}
+
+// "E" keeps exponents distinct from the constant e
+const format = (n) => String(Number(n.toPrecision(14))).replace("e", "E");
+const operand = (s) => s.startsWith("-") ? `(${s})` : s;
+const pretty = (s) => s.replace(/\*/g, "×").replace(/\//g, "÷").replace(/-/g, "−");
+
+function toggleSign(s) {
+  if (s.startsWith("-(") && s.endsWith(")")) {
+    let depth = 0;
+    let i = 1;
+    for (; i < s.length; i++) {
+      if (s[i] === "(") depth++;
+      if (s[i] === ")" && --depth === 0) break;
+    }
+    if (i === s.length - 1) return s.slice(2, -1);
+  }
+  return s ? `-(${s})` : "-";
+}
+
+function append(token) {
+  const isOperator = "+-*/^".includes(token);
+  if (answer !== null) expr = isOperator || token === "/100" ? operand(answer) : "";
+  answer = null;
+  if (expr.length + token.length > 200) return;
+
+  if (isOperator) {
+    if (!expr || expr.endsWith("(")) { if (token !== "-") return; }
+    else if (!(token === "-" && /[*/^]$/.test(expr))) expr = expr.replace(/[+\-*/^]+$/, "");
+    if (!expr && token !== "-") return;
+  }
+  if (token === "/100" && !/[\d.)πe]$/.test(expr)) return;
+  if (token === ".") {
+    if (/\.\d*$/.test(expr)) return;
+    if (!/\d$/.test(expr)) token = "0.";
+  }
+  expr += token;
+}
+
+function handle(action) {
+  message = "";
+  if (action in OPERATORS) append(OPERATORS[action]);
+  else if (action in TOKENS) append(TOKENS[action]);
+  else if (action === "decimal") append(".");
+  else if (action === "percent") append("/100");
+  else if (action === "clear") { expr = ""; answer = null; }
+  else if (action === "delete") { expr = expr.replace(/((sqrt|sin|cos|tan|log|ln)\(|.)$/, ""); answer = null; }
+  else if (action === "sign") { expr = toggleSign(answer ?? expr); answer = null; }
+  else if (action === "mc") memory = 0;
+  else if (action === "mr") append(operand(format(memory)));
+  else if (["equals", "mplus", "mminus"].includes(action) && expr) {
     try {
-      // Replace with Math equivalents
-      expr = expr
-        .replace(/π/g, "Math.PI")
-        .replace(/\be\b/g, "Math.E")
-        .replace(/sin\(/g, "Math.sin(")
-        .replace(/cos\(/g, "Math.cos(")
-        .replace(/tan\(/g, "Math.tan(")
-        .replace(/sqrt\(/g, "Math.sqrt(")
-        .replace(/log\(/g, "Math.log10(")
-        .replace(/ln\(/g, "Math.log(");
-
-      // Handle power operator
-      expr = expr.replace(/\^/g, "**");
-
-      return eval(expr);
+      const value = answer !== null ? Number(answer) : evaluate(expr);
+      if (action === "mplus") memory += value;
+      else if (action === "mminus") memory -= value;
+      else if (answer === null) {
+        answer = format(value);
+        addHistory(`${pretty(expr)} = ${pretty(answer)}`);
+      }
     } catch {
-      return "Error";
+      message = "Error";
     }
   }
+  render();
+}
 
-  keysContainer.addEventListener("click", (event) => {
-    const key = event.target.closest("button");
-    if (!key) return;
+function render() {
+  $("history").textContent = pretty(expr);
+  $("screen").textContent = message || (answer !== null ? `= ${pretty(answer)}` : "0");
+  $("memory-indicator").textContent = `M: ${format(memory)}`;
+}
 
-    const digit = key.dataset.digit;
-    const action = key.dataset.action;
+function loadHistory() {
+  try {
+    const saved = localStorage.getItem(HISTORY_KEY) || "[]";
+    let list;
+    if (saved.startsWith("<")) { // migrate the old HTML format without executing it
+      const doc = new DOMParser().parseFromString(saved, "text/html");
+      list = [...doc.querySelectorAll("li")].map((li) => li.textContent);
+    } else list = JSON.parse(saved);
+    return Array.isArray(list) ? list.filter((x) => typeof x === "string").slice(-50) : [];
+  } catch {
+    return [];
+  }
+}
 
-    if (digit !== undefined) {
-      expression += digit;
-    } else if (action) {
-      switch (action) {
-        case "add": expression += "+"; break;
-        case "subtract": expression += "-"; break;
-        case "multiply": expression += "*"; break;
-        case "divide": expression += "/"; break;
-        case "decimal": expression += "."; break;
+function store(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* storage blocked or full */ }
+}
 
-        // Scientific
-        case "sqrt": expression += "sqrt("; break;
-        case "sin": expression += "sin("; break;
-        case "cos": expression += "cos("; break;
-        case "tan": expression += "tan("; break;
-        case "log": expression += "log("; break;
-        case "ln": expression += "ln("; break;
-        case "pow": expression += "^"; break;
-        case "pi": expression += "π"; break;
-        case "e": expression += "e"; break;
+function renderHistory() {
+  $("tape-list").replaceChildren(...entries.map((text) =>
+    Object.assign(document.createElement("li"), { textContent: text })));
+  $("tape-list").scrollTop = $("tape-list").scrollHeight;
+}
 
-        // Utilities
-        case "percent": expression += "/100"; break;
-        case "sign":
-          if (expression) expression = `(-1*(${expression}))`;
-          break;
-        case "clear":
-          expression = "";
-          result = "";
-          break;
-        case "delete":
-          expression = expression.slice(0, -1);
-          break;
+function addHistory(entry) {
+  entries = [...entries, entry].slice(-50);
+  store(HISTORY_KEY, JSON.stringify(entries));
+  renderHistory();
+}
 
-        case "equals":
-          result = evaluateExpression(expression).toString();
-          break;
+function setTheme(light) {
+  document.body.classList.toggle("light", light);
+  $("theme-toggle").textContent = light ? "☀️" : "🌙";
+  $("theme-toggle").setAttribute("aria-pressed", String(light));
+}
 
-        // Memory functions
-        case "mc":
-          memory = 0;
-          break;
-        case "mr":
-          expression += memory.toString();
-          break;
-        case "mplus":
-          if (result && !isNaN(result)) memory += parseFloat(result);
-          break;
-        case "mminus":
-          if (result && !isNaN(result)) memory -= parseFloat(result);
-          break;
-      }
-    }
-
-    updateDisplay();
-  });
-
-  updateDisplay();
+$("keys").addEventListener("click", (event) => {
+  const key = event.target.closest("button");
+  if (!key) return;
+  if (key.dataset.digit !== undefined) {
+    message = "";
+    append(key.dataset.digit);
+    render();
+  } else handle(key.dataset.action);
 });
 
-
-document.addEventListener("DOMContentLoaded", () => {
-  const keysContainer = document.getElementById("keys");
-  const historyDisplay = document.getElementById("history");
-  const screenDisplay = document.getElementById("screen");
-  const memoryIndicator = document.getElementById("memory-indicator");
-
-  let expression = "";
-  let result = "";
-  let memory = 0;
-
-  function updateDisplay() {
-    historyDisplay.textContent = expression || "";
-    screenDisplay.textContent = result ? `= ${result}` : "";
-    memoryIndicator.textContent = `M: ${memory}`;
-  }
-
-  function evaluateExpression(expr) {
-    try {
-      // Replace scientific tokens with JS equivalents
-      expr = expr
-        .replace(/π/g, "Math.PI")
-        .replace(/\be\b/g, "Math.E")
-        // wrap sin, cos, tan so input is in degrees
-        .replace(/sin\(([^)]+)\)/g, "Math.sin(($1)*Math.PI/180)")
-        .replace(/cos\(([^)]+)\)/g, "Math.cos(($1)*Math.PI/180)")
-        .replace(/tan\(([^)]+)\)/g, "Math.tan(($1)*Math.PI/180)")
-        .replace(/sqrt\(/g, "Math.sqrt(")
-        .replace(/log\(/g, "Math.log10(") // log base 10
-        .replace(/ln\(/g, "Math.log(")   // natural log
-        .replace(/(\d+)\^(\d+)/g, "Math.pow($1,$2)") // simple a^b
-        .replace(/\^/g, "**"); // fallback power operator
-
-      // Evaluate safely
-      let val = Function(`"use strict"; return (${expr})`)();
-      if (typeof val === "number" && !isNaN(val) && isFinite(val)) {
-        return val;
-      }
-      return "Error";
-    } catch (e) {
-      return "Error";
-    }
-  }
-
-
-  keysContainer.addEventListener("click", (event) => {
-    const key = event.target.closest("button");
-    if (!key) return;
-
-    const digit = key.dataset.digit;
-    const action = key.dataset.action;
-
-    if (digit !== undefined) {
-      expression += digit;
-    } else if (action) {
-      switch (action) {
-        // Basic operators
-        case "add": expression += "+"; break;
-        case "subtract": expression += "-"; break;
-        case "multiply": expression += "*"; break;
-        case "divide": expression += "/"; break;
-        case "decimal": expression += "."; break;
-
-        // Scientific
-        case "sqrt": expression += "sqrt("; break;
-        case "sin": expression += "sin("; break;
-        case "cos": expression += "cos("; break;
-        case "tan": expression += "tan("; break;
-        case "log": expression += "log("; break;
-        case "ln": expression += "ln("; break;
-        case "pow": expression += "^"; break;
-        case "pi": expression += "π"; break;
-        case "e": expression += "e"; break;
-
-        // Utility
-        case "percent": expression += "/100"; break;
-        case "sign":
-          if (expression) expression = `(-1*(${expression}))`;
-          break;
-        case "clear":
-          expression = "";
-          result = "";
-          break;
-        case "delete":
-          expression = expression.slice(0, -1);
-          break;
-
-        case "equals":
-          result = evaluateExpression(expression).toString();
-          break;
-
-        // Memory
-        case "mc": memory = 0; break;
-        case "mr": expression += memory.toString(); break;
-        case "mplus":
-          if (result && !isNaN(result)) memory += parseFloat(result);
-          break;
-        case "mminus":
-          if (result && !isNaN(result)) memory -= parseFloat(result);
-          break;
-      }
-    }
-
-    updateDisplay();
-  });
-
-  updateDisplay();
+$("clear-history").addEventListener("click", () => {
+  entries = [];
+  store(HISTORY_KEY, "[]");
+  renderHistory();
 });
 
+$("theme-toggle").addEventListener("click", () => {
+  const light = !document.body.classList.contains("light");
+  setTheme(light);
+  store(THEME_KEY, light ? "light" : "dark");
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  // let Enter activate a button reached with Tab
+  if (event.key === "Enter" && event.target.matches("button:focus-visible")) return;
+
+  const map = { "+": "add", "-": "subtract", "*": "multiply", "/": "divide", "^": "pow",
+    "(": "open", ")": "close", "%": "percent", ".": "decimal", p: "pi", e: "e",
+    Enter: "equals", "=": "equals", Backspace: "delete", Escape: "clear" };
+
+  if (/^\d$/.test(event.key)) {
+    message = "";
+    append(event.key);
+    render();
+  } else if (Object.hasOwn(map, event.key)) handle(map[event.key]);
+  else return;
+  event.preventDefault();
+});
+
+try { setTheme(localStorage.getItem(THEME_KEY) === "light"); } catch { setTheme(false); }
+renderHistory();
+render();
